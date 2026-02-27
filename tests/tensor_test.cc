@@ -81,6 +81,11 @@ int main(int argc, char **argv) {
   test_trace2(comm, n, out);
   test_contract(comm, n, out);
 
+#ifndef _NO_MPI
+  test_mixed_tensordot(comm, n, out);
+  test_mixed_trace(comm, n, out);
+#endif
+
   if (mpiroot) out << "\n";
 
   test_transpose_complex(comm, n, out);

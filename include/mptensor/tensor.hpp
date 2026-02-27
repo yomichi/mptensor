@@ -207,7 +207,48 @@ template <template <typename> class Matrix, typename C>
 Tensor<Matrix, C> tensordot(const Tensor<Matrix, C> &a,
                             const Tensor<Matrix, C> &b, const Axes &axes_a,
                             const Axes &axes_b);
+
+#ifndef _NO_MPI
+//! Mixed LAPACK/ScaLAPACK: tensordot (result is ScaLAPACK).
+//! LAPACK tensor is assumed to be replicated on all MPI processes.
+template <typename C>
+Tensor<scalapack::Matrix, C> tensordot(
+    const Tensor<lapack::Matrix, C> &a,
+    const Tensor<scalapack::Matrix, C> &b, const Axes &axes_a,
+    const Axes &axes_b);
+template <typename C>
+Tensor<scalapack::Matrix, C> tensordot(
+    const Tensor<scalapack::Matrix, C> &a,
+    const Tensor<lapack::Matrix, C> &b, const Axes &axes_a,
+    const Axes &axes_b);
+//! Mixed LAPACK/ScaLAPACK: full contraction (trace) of two tensors.
+template <typename C>
+C trace(const Tensor<lapack::Matrix, C> &a,
+        const Tensor<scalapack::Matrix, C> &b, const Axes &axes_a,
+        const Axes &axes_b);
+template <typename C>
+C trace(const Tensor<scalapack::Matrix, C> &a,
+        const Tensor<lapack::Matrix, C> &b, const Axes &axes_a,
+        const Axes &axes_b);
+#endif  // _NO_MPI
 //! \}
+
+//! \ingroup Arithmetic
+//! Mixed LAPACK/ScaLAPACK (result is ScaLAPACK). Only when MPI is enabled.
+#ifndef _NO_MPI
+template <typename C>
+Tensor<scalapack::Matrix, C> operator+(const Tensor<lapack::Matrix, C> &a,
+                                      const Tensor<scalapack::Matrix, C> &b);
+template <typename C>
+Tensor<scalapack::Matrix, C> operator+(const Tensor<scalapack::Matrix, C> &a,
+                                      const Tensor<lapack::Matrix, C> &b);
+template <typename C>
+Tensor<scalapack::Matrix, C> operator-(const Tensor<lapack::Matrix, C> &a,
+                                      const Tensor<scalapack::Matrix, C> &b);
+template <typename C>
+Tensor<scalapack::Matrix, C> operator-(const Tensor<scalapack::Matrix, C> &a,
+                                      const Tensor<lapack::Matrix, C> &b);
+#endif  // _NO_MPI
 
 //! \ingroup Decomposition
 //! \{

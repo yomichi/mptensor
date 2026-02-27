@@ -1660,6 +1660,48 @@ Tensor<Matrix, C> tensordot(const Tensor<Matrix, C> &a,
   return c;
 };
 
+#ifndef _NO_MPI
+//! Mixed LAPACK/ScaLAPACK tensordot: convert LAPACK to ScaLAPACK then compute.
+template <typename C>
+Tensor<scalapack::Matrix, C> tensordot(
+    const Tensor<lapack::Matrix, C> &a,
+    const Tensor<scalapack::Matrix, C> &b, const Axes &axes_a,
+    const Axes &axes_b) {
+  const MPI_Comm &comm = b.get_comm();
+  Tensor<scalapack::Matrix, C> a_dist(comm, a);
+  return tensordot(a_dist, b, axes_a, axes_b);
+}
+
+template <typename C>
+Tensor<scalapack::Matrix, C> tensordot(
+    const Tensor<scalapack::Matrix, C> &a,
+    const Tensor<lapack::Matrix, C> &b, const Axes &axes_a,
+    const Axes &axes_b) {
+  const MPI_Comm &comm = a.get_comm();
+  Tensor<scalapack::Matrix, C> b_dist(comm, b);
+  return tensordot(a, b_dist, axes_a, axes_b);
+}
+
+//! Mixed LAPACK/ScaLAPACK trace: convert LAPACK to ScaLAPACK then compute.
+template <typename C>
+C trace(const Tensor<lapack::Matrix, C> &a,
+        const Tensor<scalapack::Matrix, C> &b, const Axes &axes_a,
+        const Axes &axes_b) {
+  const MPI_Comm &comm = b.get_comm();
+  Tensor<scalapack::Matrix, C> a_dist(comm, a);
+  return trace(a_dist, b, axes_a, axes_b);
+}
+
+template <typename C>
+C trace(const Tensor<scalapack::Matrix, C> &a,
+        const Tensor<lapack::Matrix, C> &b, const Axes &axes_a,
+        const Axes &axes_b) {
+  const MPI_Comm &comm = a.get_comm();
+  Tensor<scalapack::Matrix, C> b_dist(comm, b);
+  return trace(a, b_dist, axes_a, axes_b);
+}
+#endif  // _NO_MPI
+
 //! Singular value decomposition for rank-2 tensor (matrix)
 /*!
   This function only caluculates singular values.
@@ -2525,6 +2567,33 @@ inline Tensor<Matrix, C> operator-(Tensor<Matrix, C> lhs,
                                    const Tensor<Matrix, C> &rhs) {
   return (lhs -= rhs);
 }
+
+#ifndef _NO_MPI
+template <typename C>
+Tensor<scalapack::Matrix, C> operator+(const Tensor<lapack::Matrix, C> &a,
+                                       const Tensor<scalapack::Matrix, C> &b) {
+  Tensor<scalapack::Matrix, C> a_dist(b.get_comm(), a);
+  return a_dist + b;
+}
+template <typename C>
+Tensor<scalapack::Matrix, C> operator+(const Tensor<scalapack::Matrix, C> &a,
+                                       const Tensor<lapack::Matrix, C> &b) {
+  Tensor<scalapack::Matrix, C> b_dist(a.get_comm(), b);
+  return a + b_dist;
+}
+template <typename C>
+Tensor<scalapack::Matrix, C> operator-(const Tensor<lapack::Matrix, C> &a,
+                                       const Tensor<scalapack::Matrix, C> &b) {
+  Tensor<scalapack::Matrix, C> a_dist(b.get_comm(), a);
+  return a_dist - b;
+}
+template <typename C>
+Tensor<scalapack::Matrix, C> operator-(const Tensor<scalapack::Matrix, C> &a,
+                                       const Tensor<lapack::Matrix, C> &b) {
+  Tensor<scalapack::Matrix, C> b_dist(a.get_comm(), b);
+  return a - b_dist;
+}
+#endif  // _NO_MPI
 //! Tensor-scalar multiplication
 template <template <typename> class Matrix, typename C, typename D>
 inline Tensor<Matrix, C> operator*(Tensor<Matrix, C> lhs, D rhs) {

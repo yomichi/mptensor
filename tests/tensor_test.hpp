@@ -67,6 +67,11 @@ void test_trace_complex(const mpi_comm &comm, int L, std::ostream &ostrm);
 void test_trace2_complex(const mpi_comm &comm, int L, std::ostream &ostrm);
 void test_contract_complex(const mpi_comm &comm, int L, std::ostream &ostrm);
 
+#ifndef _NO_MPI
+void test_mixed_tensordot(const mpi_comm &comm, int L, std::ostream &ostrm);
+void test_mixed_trace(const mpi_comm &comm, int L, std::ostream &ostrm);
+#endif
+
 }  // namespace tests
 
 #endif  // _TENSOR_TEST_HPP_
