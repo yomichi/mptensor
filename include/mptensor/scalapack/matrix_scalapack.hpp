@@ -36,6 +36,7 @@
 #include <mpi.h>
 
 #include "blacsgrid.hpp"
+#include "../lapack/matrix_lapack.hpp"
 
 namespace mptensor {
 namespace scalapack {
@@ -166,6 +167,11 @@ C matrix_trace(const Matrix<C>& a);
 // defined in matrix_scalapack.cc
 template <typename C>
 void matrix_product(const Matrix<C>& a, const Matrix<C>& b, Matrix<C>& c);
+// Mixed LAPACK/ScaLAPACK (no conversion; LAPACK matrix stays replicated)
+template <typename C>
+void matrix_product(const lapack::Matrix<C>& a, const Matrix<C>& b, Matrix<C>& c);
+template <typename C>
+void matrix_product(const Matrix<C>& a, const lapack::Matrix<C>& b, Matrix<C>& c);
 template <typename C>
 int matrix_svd(Matrix<C>& a, Matrix<C>& u, std::vector<double>& s,
                Matrix<C>& v);

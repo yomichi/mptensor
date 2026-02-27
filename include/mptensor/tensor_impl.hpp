@@ -1661,15 +1661,60 @@ Tensor<Matrix, C> tensordot(const Tensor<Matrix, C> &a,
 };
 
 #ifndef _NO_MPI
-//! Mixed LAPACK/ScaLAPACK tensordot: convert LAPACK to ScaLAPACK then compute.
+//! Mixed LAPACK/ScaLAPACK tensordot without converting LAPACK to ScaLAPACK.
+//! Uses matrix_product(LAPACK, ScaLAPACK, ScaLAPACK) so the small tensor stays replicated.
 template <typename C>
 Tensor<scalapack::Matrix, C> tensordot(
     const Tensor<lapack::Matrix, C> &a,
     const Tensor<scalapack::Matrix, C> &b, const Axes &axes_a,
     const Axes &axes_b) {
+  assert(axes_a.size() == axes_b.size());
+  Shape shape_a = a.shape();
+  Shape shape_b = b.shape();
+  for (size_t i = 0; i < axes_a.size(); ++i) {
+    assert(shape_a[axes_a[i]] == shape_b[axes_b[i]]);
+  }
   const MPI_Comm &comm = b.get_comm();
-  Tensor<scalapack::Matrix, C> a_dist(comm, a);
-  return tensordot(a_dist, b, axes_a, axes_b);
+  Shape shape_c;
+  const size_t rank_row_c = a.rank() - axes_a.size();
+  const size_t rank_col_c = b.rank() - axes_b.size();
+  shape_c.resize(rank_row_c + rank_col_c);
+  Axes trans_axes_a;
+  Axes trans_axes_b;
+  size_t urank_a;
+  size_t urank_b;
+  {
+    const size_t rank = a.rank();
+    const size_t rank_row = rank - axes_a.size();
+    const size_t rank_col = axes_a.size();
+    size_t v[rank];
+    for (size_t i = 0; i < rank; ++i) v[i] = i;
+    for (size_t i = 0; i < rank_col; ++i) v[axes_a[i]] = rank;
+    std::sort(v, v + rank);
+    for (size_t i = 0; i < rank_col; ++i) v[rank_row + i] = axes_a[i];
+    trans_axes_a.assign(rank, v);
+    urank_a = rank_row;
+    for (size_t i = 0; i < rank_row; ++i) shape_c[i] = shape_a[v[i]];
+  }
+  {
+    const size_t rank = b.rank();
+    const size_t rank_row = axes_b.size();
+    const size_t rank_col = rank - axes_b.size();
+    size_t v[rank];
+    for (size_t i = 0; i < rank; ++i) v[i] = i;
+    for (size_t i = 0; i < rank_row; ++i) v[axes_b[i]] = 0;
+    std::sort(v, v + rank);
+    for (size_t i = 0; i < rank_row; ++i) v[i] = axes_b[i];
+    trans_axes_b.assign(rank, v);
+    urank_b = rank_row;
+    for (size_t i = 0; i < rank_col; ++i)
+      shape_c[i + rank_row_c] = shape_b[v[i + rank_row]];
+  }
+  Tensor<scalapack::Matrix, C> c(comm, shape_c, rank_row_c);
+  matrix_product(transpose(a, trans_axes_a, urank_a).get_matrix(),
+                 transpose(b, trans_axes_b, urank_b).get_matrix(),
+                 c.get_matrix());
+  return c;
 }
 
 template <typename C>
@@ -1677,28 +1722,114 @@ Tensor<scalapack::Matrix, C> tensordot(
     const Tensor<scalapack::Matrix, C> &a,
     const Tensor<lapack::Matrix, C> &b, const Axes &axes_a,
     const Axes &axes_b) {
+  assert(axes_a.size() == axes_b.size());
+  Shape shape_a = a.shape();
+  Shape shape_b = b.shape();
+  for (size_t i = 0; i < axes_a.size(); ++i) {
+    assert(shape_a[axes_a[i]] == shape_b[axes_b[i]]);
+  }
   const MPI_Comm &comm = a.get_comm();
-  Tensor<scalapack::Matrix, C> b_dist(comm, b);
-  return tensordot(a, b_dist, axes_a, axes_b);
+  Shape shape_c;
+  const size_t rank_row_c = a.rank() - axes_a.size();
+  const size_t rank_col_c = b.rank() - axes_b.size();
+  shape_c.resize(rank_row_c + rank_col_c);
+  Axes trans_axes_a;
+  Axes trans_axes_b;
+  size_t urank_a;
+  size_t urank_b;
+  {
+    const size_t rank = a.rank();
+    const size_t rank_row = rank - axes_a.size();
+    const size_t rank_col = axes_a.size();
+    size_t v[rank];
+    for (size_t i = 0; i < rank; ++i) v[i] = i;
+    for (size_t i = 0; i < rank_col; ++i) v[axes_a[i]] = rank;
+    std::sort(v, v + rank);
+    for (size_t i = 0; i < rank_col; ++i) v[rank_row + i] = axes_a[i];
+    trans_axes_a.assign(rank, v);
+    urank_a = rank_row;
+    for (size_t i = 0; i < rank_row; ++i) shape_c[i] = shape_a[v[i]];
+  }
+  {
+    const size_t rank = b.rank();
+    const size_t rank_row = axes_b.size();
+    const size_t rank_col = rank - axes_b.size();
+    size_t v[rank];
+    for (size_t i = 0; i < rank; ++i) v[i] = i;
+    for (size_t i = 0; i < rank_row; ++i) v[axes_b[i]] = 0;
+    std::sort(v, v + rank);
+    for (size_t i = 0; i < rank_row; ++i) v[i] = axes_b[i];
+    trans_axes_b.assign(rank, v);
+    urank_b = rank_row;
+    for (size_t i = 0; i < rank_col; ++i)
+      shape_c[i + rank_row_c] = shape_b[v[i + rank_row]];
+  }
+  Tensor<scalapack::Matrix, C> c(comm, shape_c, rank_row_c);
+  matrix_product(transpose(a, trans_axes_a, urank_a).get_matrix(),
+                 transpose(b, trans_axes_b, urank_b).get_matrix(),
+                 c.get_matrix());
+  return c;
 }
 
-//! Mixed LAPACK/ScaLAPACK trace: convert LAPACK to ScaLAPACK then compute.
+//! Mixed LAPACK/ScaLAPACK trace without converting: iterate ScaLAPACK local, read LAPACK by global index.
 template <typename C>
 C trace(const Tensor<lapack::Matrix, C> &a,
         const Tensor<scalapack::Matrix, C> &b, const Axes &axes_a,
         const Axes &axes_b) {
-  const MPI_Comm &comm = b.get_comm();
-  Tensor<scalapack::Matrix, C> a_dist(comm, a);
-  return trace(a_dist, b, axes_a, axes_b);
+  assert(a.rank() == b.rank());
+  assert(a.rank() == axes_a.size());
+  assert(b.rank() == axes_b.size());
+  assert(debug::check_trace_axes(axes_a, axes_b, a.shape(), b.shape()));
+  const size_t rank = a.rank();
+  Axes axes;
+  Axes axes_a_inv;
+  axes.resize(rank);
+  axes_a_inv.resize(rank);
+  Axes axes_map = a.get_axes_map();
+  for (size_t i = 0; i < rank; ++i) axes_a_inv[axes_a[i]] = i;
+  for (size_t i = 0; i < rank; ++i) axes[i] = axes_b[axes_a_inv[axes_map[i]]];
+  Tensor<scalapack::Matrix, C> b_t = transpose(b, axes, a.get_upper_rank());
+  C sum(0.0);
+  Index index;
+  index.resize(rank);
+  const size_t n = b_t.local_size();
+  for (size_t i = 0; i < n; ++i) {
+    b_t.global_index_fast(i, index);
+    C val_a(0.0);
+    a.get_value(index, val_a);
+    sum += val_a * b_t[i];
+  }
+  return b_t.get_matrix().allreduce_sum(sum);
 }
 
 template <typename C>
 C trace(const Tensor<scalapack::Matrix, C> &a,
         const Tensor<lapack::Matrix, C> &b, const Axes &axes_a,
         const Axes &axes_b) {
-  const MPI_Comm &comm = a.get_comm();
-  Tensor<scalapack::Matrix, C> b_dist(comm, b);
-  return trace(a, b_dist, axes_a, axes_b);
+  assert(a.rank() == b.rank());
+  assert(a.rank() == axes_a.size());
+  assert(b.rank() == axes_b.size());
+  assert(debug::check_trace_axes(axes_a, axes_b, a.shape(), b.shape()));
+  const size_t rank = a.rank();
+  Axes axes;
+  Axes axes_a_inv;
+  axes.resize(rank);
+  axes_a_inv.resize(rank);
+  Axes axes_map = a.get_axes_map();
+  for (size_t i = 0; i < rank; ++i) axes_a_inv[axes_a[i]] = i;
+  for (size_t i = 0; i < rank; ++i) axes[i] = axes_b[axes_a_inv[axes_map[i]]];
+  Tensor<scalapack::Matrix, C> a_t = transpose(a, axes, b.get_upper_rank());
+  C sum(0.0);
+  Index index;
+  index.resize(rank);
+  const size_t n = a_t.local_size();
+  for (size_t i = 0; i < n; ++i) {
+    a_t.global_index_fast(i, index);
+    C val_b(0.0);
+    b.get_value(index, val_b);
+    sum += a_t[i] * val_b;
+  }
+  return a_t.get_matrix().allreduce_sum(sum);
 }
 #endif  // _NO_MPI
 

@@ -33,6 +33,7 @@
 
 #include "mptensor/complex.hpp"
 #include "mptensor/matrix.hpp"
+#include "mptensor/mpi/mpi_wrapper.hpp"
 #include "mptensor/scalapack/matrix_scalapack.hpp"
 
 typedef mptensor::complex complex;
@@ -151,6 +152,134 @@ void matrix_product(const Matrix<complex> &A, const Matrix<complex> &B,
           const_cast<int *>(B.descriptor()), &beta, C.head(), &ic, &jc,
           const_cast<int *>(C.descriptor()));
 };
+
+// C = A*B with LAPACK A (replicated) and ScaLAPACK B; no conversion of A
+template <>
+void matrix_product(const lapack::Matrix<double> &A, const Matrix<double> &B,
+                    Matrix<double> &C) {
+  assert(A.n_col() == B.n_row());
+  assert(A.n_row() == C.n_row());
+  assert(B.n_col() == C.n_col());
+  const int M = A.n_row();
+  const int K = A.n_col();
+  const int N = B.n_col();
+  const size_t lld = C.local_row_size();
+  const double *Aptr = A.head();
+  B.prep_local_to_global();
+  C.prep_local_to_global();
+  std::vector<double> col_buf(K);
+  for (size_t lc = 0; lc < C.local_col_size(); ++lc) {
+    const size_t j = C.global_col_index(lc);
+    std::fill(col_buf.begin(), col_buf.end(), 0.0);
+    for (size_t i_b = 0; i_b < B.local_size(); ++i_b) {
+      size_t g_row_b, g_col_b;
+      B.global_index(i_b, g_row_b, g_col_b);
+      if (g_col_b == j) col_buf[g_row_b] = B[i_b];
+    }
+    col_buf = mpi_wrapper::allreduce_vec(col_buf, B.get_comm());
+    for (size_t lr = 0; lr < C.local_row_size(); ++lr) {
+      const size_t i = C.global_row_index(lr);
+      double sum = 0.0;
+      for (int k = 0; k < K; ++k) sum += Aptr[i + k * M] * col_buf[k];
+      C[lr + lc * lld] = sum;
+    }
+  }
+}
+
+template <>
+void matrix_product(const lapack::Matrix<complex> &A, const Matrix<complex> &B,
+                    Matrix<complex> &C) {
+  assert(A.n_col() == B.n_row());
+  assert(A.n_row() == C.n_row());
+  assert(B.n_col() == C.n_col());
+  const int M = A.n_row();
+  const int K = A.n_col();
+  const int N = B.n_col();
+  const size_t lld = C.local_row_size();
+  const complex *Aptr = A.head();
+  B.prep_local_to_global();
+  C.prep_local_to_global();
+  std::vector<complex> col_buf(K);
+  for (size_t lc = 0; lc < C.local_col_size(); ++lc) {
+    const size_t j = C.global_col_index(lc);
+    std::fill(col_buf.begin(), col_buf.end(), complex(0, 0));
+    for (size_t i_b = 0; i_b < B.local_size(); ++i_b) {
+      size_t g_row_b, g_col_b;
+      B.global_index(i_b, g_row_b, g_col_b);
+      if (g_col_b == j) col_buf[g_row_b] = B[i_b];
+    }
+    col_buf = mpi_wrapper::allreduce_vec(col_buf, B.get_comm());
+    for (size_t lr = 0; lr < C.local_row_size(); ++lr) {
+      const size_t i = C.global_row_index(lr);
+      complex sum(0, 0);
+      for (int k = 0; k < K; ++k) sum += Aptr[i + k * M] * col_buf[k];
+      C[lr + lc * lld] = sum;
+    }
+  }
+}
+
+// C = A*B with ScaLAPACK A and LAPACK B (replicated); no conversion of B
+template <>
+void matrix_product(const Matrix<double> &A, const lapack::Matrix<double> &B,
+                    Matrix<double> &C) {
+  assert(A.n_col() == B.n_row());
+  assert(A.n_row() == C.n_row());
+  assert(B.n_col() == C.n_col());
+  const int K = A.n_col();
+  const int N = B.n_col();
+  const size_t lld = C.local_row_size();
+  const double *Bptr = B.head();
+  A.prep_local_to_global();
+  C.prep_local_to_global();
+  std::vector<double> row_buf(K);
+  for (size_t lr = 0; lr < C.local_row_size(); ++lr) {
+    const size_t i = C.global_row_index(lr);
+    std::fill(row_buf.begin(), row_buf.end(), 0.0);
+    for (size_t i_a = 0; i_a < A.local_size(); ++i_a) {
+      size_t g_row_a, g_col_a;
+      A.global_index(i_a, g_row_a, g_col_a);
+      if (g_row_a == i) row_buf[g_col_a] = A[i_a];
+    }
+    row_buf = mpi_wrapper::allreduce_vec(row_buf, A.get_comm());
+    for (size_t lc = 0; lc < C.local_col_size(); ++lc) {
+      const size_t j = C.global_col_index(lc);
+      double sum = 0.0;
+      for (int k = 0; k < K; ++k) sum += row_buf[k] * Bptr[k + j * K];
+      C[lr + lc * lld] = sum;
+    }
+  }
+}
+
+template <>
+void matrix_product(const Matrix<complex> &A, const lapack::Matrix<complex> &B,
+                    Matrix<complex> &C) {
+  assert(A.n_col() == B.n_row());
+  assert(A.n_row() == C.n_row());
+  assert(B.n_col() == C.n_col());
+  const int K = A.n_col();
+  const int N = B.n_col();
+  const size_t lld = C.local_row_size();
+  const complex *Bptr = B.head();
+  A.prep_local_to_global();
+  C.prep_local_to_global();
+  std::vector<complex> row_buf(K);
+  for (size_t lr = 0; lr < C.local_row_size(); ++lr) {
+    const size_t i = C.global_row_index(lr);
+    std::fill(row_buf.begin(), row_buf.end(), complex(0, 0));
+    for (size_t i_a = 0; i_a < A.local_size(); ++i_a) {
+      size_t g_row_a, g_col_a;
+      A.global_index(i_a, g_row_a, g_col_a);
+      if (g_row_a == i) row_buf[g_col_a] = A[i_a];
+    }
+    row_buf = mpi_wrapper::allreduce_vec(row_buf, A.get_comm());
+    for (size_t lc = 0; lc < C.local_col_size(); ++lc) {
+      const size_t j = C.global_col_index(lc);
+      complex sum(0, 0);
+      for (int k = 0; k < K; ++k) sum += row_buf[k] * Bptr[k + j * K];
+      C[lr + lc * lld] = sum;
+    }
+  }
+}
 
 template <>
 int matrix_svd(Matrix<double> &A, Matrix<double> &U, std::vector<double> &S,
